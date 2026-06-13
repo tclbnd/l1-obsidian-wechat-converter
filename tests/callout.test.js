@@ -444,6 +444,198 @@ describe('Callout Syntax Support', () => {
     });
   });
 
+  describe('Collapsible callouts (fold markers)', () => {
+    // Helper: build minimal blockquote tokens for a header line (+ optional body)
+    const buildTokens = (headerLine, body = '内容') => {
+      const content = body ? `${headerLine}\n${body}` : headerLine;
+      const children = body
+        ? [{ type: 'text', content: headerLine }, { type: 'softbreak' }, { type: 'text', content: body }]
+        : [{ type: 'text', content: headerLine }];
+      return [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content, children },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+    };
+
+    // --- Parsing: three fold states ---
+    it('parses [!note]+ as expanded (collapsed=false) and keeps the title', () => {
+      const result = converter.detectCallout(buildTokens('[!note]+ 展开标题'), 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('note');
+      expect(result.collapsed).toBe(false);
+      expect(result.title).toBe('展开标题');
+    });
+
+    it('parses [!note]- as collapsed (collapsed=true) and keeps the title', () => {
+      const result = converter.detectCallout(buildTokens('[!note]- 折叠标题'), 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('note');
+      expect(result.collapsed).toBe(true);
+      expect(result.title).toBe('折叠标题');
+    });
+
+    it('parses [!note] without a marker as expanded (collapsed=false)', () => {
+      const result = converter.detectCallout(buildTokens('[!note] 普通标题'), 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('note');
+      expect(result.collapsed).toBe(false);
+      expect(result.title).toBe('普通标题');
+    });
+
+    // --- Marker must not leak into type or title ---
+    it('keeps the type clean and strips the marker from the title for [!note]- 标题', () => {
+      const result = converter.detectCallout(buildTokens('[!note]- 标题'), 0);
+      expect(result.type).toBe('note'); // not 'note-'
+      expect(result.title).toBe('标题'); // not '- 标题'
+      expect(result.collapsed).toBe(true);
+    });
+
+    it('keeps the type clean for [!note]+ 标题', () => {
+      const result = converter.detectCallout(buildTokens('[!note]+ 标题'), 0);
+      expect(result.type).toBe('note'); // not 'note+'
+      expect(result.title).toBe('标题'); // not '+ 标题'
+    });
+
+    // --- Coexistence with custom titles and custom types ---
+    it('handles [!warning]- 注意事项 and removes the whole marker line from the body', () => {
+      const tokens = buildTokens('[!warning]- 注意事项', '正文内容');
+      const result = converter.detectCallout(tokens, 0);
+      expect(result.type).toBe('warning');
+      expect(result.icon).toBe('⚠️');
+      expect(result.collapsed).toBe(true);
+      expect(result.title).toBe('注意事项');
+      // marker + title line fully stripped from body content (no leak)
+      expect(tokens[2].content).toBe('正文内容');
+      expect(tokens[2].content).not.toContain('注意事项');
+      expect(tokens[2].content).not.toContain('-');
+    });
+
+    it('handles a collapsed custom Chinese type [!学习研究]- 研究内容', () => {
+      const result = converter.detectCallout(buildTokens('[!学习研究]- 研究内容'), 0);
+      expect(result.type).toBe('学习研究');
+      expect(result.collapsed).toBe(true);
+      expect(result.title).toBe('研究内容');
+      expect(result.icon).toBe('ℹ️'); // info fallback
+    });
+
+    it('handles an expanded hyphenated custom type [!custom-type]+ 标题', () => {
+      const result = converter.detectCallout(buildTokens('[!custom-type]+ 标题'), 0);
+      expect(result.type).toBe('custom-type');
+      expect(result.collapsed).toBe(false);
+      expect(result.title).toBe('标题');
+    });
+
+    // --- Default title when folded/expanded without an explicit title ---
+    it('uses the default title for [!note]- with no title (collapsed)', () => {
+      const result = converter.detectCallout(buildTokens('[!note]-', ''), 0);
+      expect(result.type).toBe('note');
+      expect(result.collapsed).toBe(true);
+      expect(result.title).toBe('Note');
+    });
+
+    it('uses the default title for [!warning]+ with no title (expanded)', () => {
+      const result = converter.detectCallout(buildTokens('[!warning]+', ''), 0);
+      expect(result.type).toBe('warning');
+      expect(result.collapsed).toBe(false);
+      expect(result.title).toBe('Warning');
+    });
+
+    // --- Malformed / boundary inputs: must not crash or misjudge ---
+    it('treats a space before the marker as NOT folded ([!note] -)', () => {
+      const result = converter.detectCallout(buildTokens('[!note] -'), 0);
+      expect(result.type).toBe('note');
+      expect(result.collapsed).toBe(false); // space before marker => not a fold
+      expect(result.title).toBe('-'); // '-' becomes the title
+    });
+
+    it('does not crash and treats a repeated marker [!note]++ as expanded', () => {
+      let result;
+      expect(() => { result = converter.detectCallout(buildTokens('[!note]++'), 0); }).not.toThrow();
+      expect(result.type).toBe('note');
+      expect(result.collapsed).toBe(false); // first char is '+', so expanded
+    });
+
+    it('does not crash and treats a repeated marker [!note]-- as collapsed', () => {
+      let result;
+      expect(() => { result = converter.detectCallout(buildTokens('[!note]--'), 0); }).not.toThrow();
+      expect(result.type).toBe('note');
+      expect(result.collapsed).toBe(true); // first char is '-', so collapsed
+    });
+
+    it('still returns null for a regular blockquote', () => {
+      const result = converter.detectCallout(buildTokens('普通引用，没有标记'), 0);
+      expect(result).toBeNull();
+    });
+
+    it('still returns null when the type is only whitespace, even with a marker ([!   ]- 标题)', () => {
+      const result = converter.detectCallout(buildTokens('[!   ]- 标题'), 0);
+      expect(result).toBeNull();
+    });
+
+    // --- Regression: existing non-folding syntax keeps working ---
+    it('marks plain callouts as not collapsed ([!tip] 提示)', () => {
+      const result = converter.detectCallout(buildTokens('[!tip] 提示'), 0);
+      expect(result.type).toBe('tip');
+      expect(result.collapsed).toBe(false);
+      expect(result.title).toBe('提示');
+      expect(result.icon).toBe('💡');
+    });
+
+    // --- Rendering reflects fold state (inline styles only, zero-CSS) ---
+    const baseInfo = { type: 'warning', title: '注意事项', icon: '⚠️', label: '警告' };
+
+    it('renders a collapsed callout with the 展开查看 hint and a dimmed body', () => {
+      const html = converter.renderCalloutOpen({ ...baseInfo, collapsed: true });
+      expect(html).toContain('展开查看');
+      expect(html).toContain('color: #8c8c8c'); // body dimmed
+      expect(html).not.toContain('color: #595959'); // not the normal body color
+      expect(html).not.toContain('class='); // zero-CSS: inline styles only
+    });
+
+    it('renders an expanded callout with a full body and no hint', () => {
+      const html = converter.renderCalloutOpen({ ...baseInfo, collapsed: false });
+      expect(html).not.toContain('展开查看');
+      expect(html).toContain('color: #595959'); // normal body color
+      expect(html).not.toContain('color: #8c8c8c');
+      expect(html).not.toContain('class=');
+    });
+
+    it('renders a callout without a collapsed field as expanded', () => {
+      const html = converter.renderCalloutOpen(baseInfo);
+      expect(html).not.toContain('展开查看');
+      expect(html).toContain('color: #595959');
+    });
+
+    it('renders a collapsed callout in neutral mode with the hint and a dimmed body', () => {
+      const neutralTheme = new window.AppleTheme({
+        theme: 'wechat',
+        themeColor: 'blue',
+        fontSize: 3,
+        quoteCalloutStyleMode: 'neutral',
+      });
+      const neutralConverter = new window.AppleStyleConverter(neutralTheme, '', true, null, '');
+      const html = neutralConverter.renderCalloutOpen({ ...baseInfo, collapsed: true });
+      expect(html).toContain('展开查看');
+      expect(html).toContain('color: #8c8c8c');
+      expect(html).toContain('background: #f9f9f9'); // neutral background preserved
+      expect(html).not.toContain('class=');
+    });
+
+    it('escapes HTML in a collapsed callout title', () => {
+      const html = converter.renderCalloutOpen({
+        ...baseInfo,
+        title: '<img src=x onerror=alert(1)>',
+        collapsed: true,
+      });
+      expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(html).not.toContain('<img src=x onerror=alert(1)>');
+      expect(html).toContain('展开查看');
+    });
+  });
+
   describe('removeBlockquoteParagraphMargins', () => {
     it('should keep a single blockquote paragraph vertically balanced', () => {
       const html = '<blockquote style="padding: 16px;"><p style="font-size: 16px; margin: 0 0 24px 0; text-align: justify;">单段引用</p></blockquote>';

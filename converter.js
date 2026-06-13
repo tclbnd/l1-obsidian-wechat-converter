@@ -319,12 +319,16 @@ window.AppleStyleConverter = class AppleStyleConverter {
         // 只取第一行内容进行匹配
         const firstLine = tokens[i].content.split('\n')[0];
         // 支持自定义 callout 类型（包含中文、连字符等），例如 [!学习研究] / [!custom-type]
-        const match = firstLine.match(/^\[!\s*([^\]\r\n]+?)\s*\](?:\s+(.*))?/);
+        // group1: 类型；group2: 紧跟 ] 之后的可选折叠标记 +/-；group3: 标记之后的标题
+        const match = firstLine.match(/^\[!\s*([^\]\r\n]+?)\s*\]([+-])?\s*(.*)$/);
         if (match) {
           const rawType = match[1].trim();
           if (!rawType || !/\S/u.test(rawType)) return null;
           const type = rawType.toLowerCase();
-          const customTitle = match[2] ? match[2].trim() : null;
+          // 折叠标记：紧跟 ] 之后的 +/-（Obsidian 语法）。仅 '-' 表示默认折叠，'' 与 '+' 均展开。
+          const foldMarker = match[2] || '';
+          const collapsed = foldMarker === '-';
+          const customTitle = match[3] ? match[3].trim() : null;
           const mappedConfig = CALLOUT_ICONS[type];
           const config = mappedConfig || { icon: CALLOUT_ICONS.note.icon, label: type };
           const defaultTitle = type.charAt(0).toUpperCase() + type.slice(1);
@@ -359,6 +363,7 @@ window.AppleStyleConverter = class AppleStyleConverter {
             title: customTitle || defaultTitle,
             icon: config.icon,
             label: config.label,
+            collapsed,
           };
         }
         break; // 只检查第一个 inline
@@ -386,6 +391,11 @@ window.AppleStyleConverter = class AppleStyleConverter {
 
     const safeTitle = this.escapeHtml(String(calloutInfo.title ?? ''));
     const accentColor = resolveCalloutSemanticColor(calloutInfo?.type, color);
+    const collapsed = !!calloutInfo?.collapsed;
+    const bodyColor = collapsed ? '#8c8c8c' : '#595959';
+    const hintHtml = collapsed
+      ? `<span style="margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: ${accentColor}14; color: ${accentColor}; font-size: ${Math.max(10, sizes.base - 2)}px; font-weight: normal; white-space: nowrap;">▸ 展开查看</span>`
+      : '';
 
     const containerStyle = `
       margin: 16px 0 16px 8px;
@@ -414,14 +424,14 @@ window.AppleStyleConverter = class AppleStyleConverter {
       padding: 12px 16px;
       font-size: ${sizes.base}px;
       line-height: 1.8;
-      color: #595959;
+      color: ${bodyColor};
       background: ${accentColor}0D;
     `.replace(/\s+/g, ' ').trim();
 
     return `<section style="${containerStyle}">
       <section style="${headerStyle}">
         <span style="${iconStyle}">${calloutInfo.icon}</span>
-        <span style="${titleStyle}">${safeTitle}</span>
+        <span style="${titleStyle}">${safeTitle}</span>${hintHtml}
       </section>
       <section style="${contentStyle}">`;
   }
@@ -429,6 +439,11 @@ window.AppleStyleConverter = class AppleStyleConverter {
   renderCalloutOpenNeutral(calloutInfo, themeColor, sizes, font) {
     const safeTitle = this.escapeHtml(String(calloutInfo.title ?? ''));
     const accentColor = resolveCalloutSemanticColor(calloutInfo?.type, themeColor);
+    const collapsed = !!calloutInfo?.collapsed;
+    const bodyColor = collapsed ? '#8c8c8c' : '#595959';
+    const hintHtml = collapsed
+      ? `<span style="margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: ${accentColor}14; color: ${accentColor}; font-size: ${Math.max(10, sizes.base - 2)}px; font-weight: normal; white-space: nowrap;">▸ 展开查看</span>`
+      : '';
 
     const containerStyle = `
       margin: 16px 0 16px 8px;
@@ -456,14 +471,14 @@ window.AppleStyleConverter = class AppleStyleConverter {
       padding: 12px 16px;
       font-size: ${sizes.base}px;
       line-height: 1.8;
-      color: #595959;
+      color: ${bodyColor};
       background: #f9f9f9;
     `.replace(/\s+/g, ' ').trim();
 
     return `<section style="${containerStyle}">
       <section style="${headerStyle}">
         <span style="${iconStyle}">${calloutInfo.icon}</span>
-        <span style="${titleStyle}">${safeTitle}</span>
+        <span style="${titleStyle}">${safeTitle}</span>${hintHtml}
       </section>
       <section style="${contentStyle}">`;
   }
