@@ -52,6 +52,7 @@ describe('Callout Syntax Support', () => {
       expect(result).not.toBeNull();
       expect(result.type).toBe('note');
       expect(result.title).toBe('这是标题');
+      expect(result.fold).toBeNull();
 
       // Verification of token cleaning
       expect(tokens[2].content).toBe('内容');
@@ -91,6 +92,7 @@ describe('Callout Syntax Support', () => {
       expect(result.type).toBe('warning');
       expect(result.title).toBe('Warning'); // Preserve original type name (capitalized)
       expect(result.icon).toBe('⚠️');
+      expect(result.fold).toBeNull();
     });
 
     it('should return null for regular blockquote', () => {
@@ -132,6 +134,7 @@ describe('Callout Syntax Support', () => {
         expect(result.type).toBe(type);
         expect(result.icon).toBe(expectedIcon);
         expect(result.label).toBe(expectedLabel);
+        expect(result.fold).toBeNull();
       }
     });
 
@@ -150,6 +153,7 @@ describe('Callout Syntax Support', () => {
       expect(result.type).toBe('customtype');
       expect(result.title).toBe('Custom Title');
       expect(result.icon).toBe('ℹ️');
+      expect(result.fold).toBeNull();
     });
 
     it('should detect custom Chinese callout type and use info fallback icon', () => {
@@ -168,6 +172,7 @@ describe('Callout Syntax Support', () => {
       expect(result.title).toBe('研究内容');
       expect(result.icon).toBe('ℹ️');
       expect(result.label).toBe('学习研究');
+      expect(result.fold).toBeNull();
     });
 
     it('should not detect callout when type is only whitespace', () => {
@@ -544,6 +549,356 @@ describe('Callout Syntax Support', () => {
       const markdown = 'This is [!preserve] text, not a callout.';
       const html = await converter.convert(markdown);
       expect(html).toContain('[!preserve]');
+    });
+  });
+
+  describe('Collapsible Callout Parsing', () => {
+    it('should detect expanded fold marker [!note]+ with default title', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!note]+', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('note');
+      expect(result.fold).toBe('+');
+      expect(result.title).toBe('Note');
+    });
+
+    it('should detect collapsed fold marker [!note]- with default title', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!note]-', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('note');
+      expect(result.fold).toBe('-');
+      expect(result.title).toBe('Note');
+    });
+
+    it('should return fold=null for no fold marker [!note]', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!note]', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.fold).toBeNull();
+    });
+
+    it('should detect expanded fold with custom title [!warning]+ Title', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!warning]+ 注意事项', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('warning');
+      expect(result.fold).toBe('+');
+      expect(result.title).toBe('注意事项');
+    });
+
+    it('should detect collapsed fold with custom title [!warning]- Title', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!warning]- 注意事项', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('warning');
+      expect(result.fold).toBe('-');
+      expect(result.title).toBe('注意事项');
+    });
+
+    it('should NOT treat space-before-marker as fold: [!note] - means title is "-"', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!note] -', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.fold).toBeNull();
+      expect(result.title).toBe('-');
+    });
+
+    it('should NOT treat space-before-plus as fold: [!note] + means title is "+"', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!note] +', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.fold).toBeNull();
+      expect(result.title).toBe('+');
+    });
+
+    it('should handle double ++ gracefully: first + is fold, no title (no space)', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!note]++', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.fold).toBe('+');
+      expect(result.title).toBe('Note'); // No space before second +, so no title captured
+    });
+
+    it('should handle double -- gracefully: first - is fold, no title (no space)', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!note]--', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.fold).toBe('-');
+      expect(result.title).toBe('Note'); // No space before second -, so no title captured
+    });
+
+    it('should handle triple +++ gracefully: first + is fold, no title (no space)', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!note]+++', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.fold).toBe('+');
+      expect(result.title).toBe('Note'); // No space, so no title captured
+    });
+
+    it('should detect fold with Chinese callout type', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!类型]- 自定义内容', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('类型');
+      expect(result.fold).toBe('-');
+      expect(result.title).toBe('自定义内容');
+    });
+
+    it('should detect fold with hyphenated callout type', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!custom-type]+ My Title', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.type).toBe('custom-type');
+      expect(result.fold).toBe('+');
+      expect(result.title).toBe('My Title');
+    });
+
+    it('should trim extra spaces in title after fold marker', () => {
+      const tokens = [
+        { type: 'blockquote_open', tag: 'blockquote', nesting: 1 },
+        { type: 'paragraph_open', tag: 'p', nesting: 1 },
+        { type: 'inline', content: '[!tip]+   spaces around   ', children: [] },
+        { type: 'paragraph_close', tag: 'p', nesting: -1 },
+        { type: 'blockquote_close', tag: 'blockquote', nesting: -1 },
+      ];
+      const result = converter.detectCallout(tokens, 0);
+      expect(result).not.toBeNull();
+      expect(result.fold).toBe('+');
+      expect(result.title).toBe('spaces around');
+    });
+  });
+
+  describe('Collapsible Callout Rendering', () => {
+    it('should hide content section for collapsed callout (fold: "-")', () => {
+      const html = converter.renderCalloutOpen({
+        type: 'note',
+        title: '折叠标题',
+        icon: 'ℹ️',
+        label: '备注',
+        fold: '-',
+      });
+      expect(html).toContain('display: none');
+      expect(html).toContain('max-height: 0');
+      expect(html).toContain('overflow: hidden');
+    });
+
+    it('should show fold triangle indicator for collapsed callout', () => {
+      const html = converter.renderCalloutOpen({
+        type: 'note',
+        title: '折叠标题',
+        icon: 'ℹ️',
+        label: '备注',
+        fold: '-',
+      });
+      expect(html).toContain('\u25b8'); // ▸ right-pointing triangle
+    });
+
+    it('should NOT hide content for expanded callout (fold: "+")', () => {
+      const html = converter.renderCalloutOpen({
+        type: 'note',
+        title: '展开标题',
+        icon: 'ℹ️',
+        label: '备注',
+        fold: '+',
+      });
+      expect(html).not.toContain('display: none');
+      expect(html).not.toContain('max-height: 0');
+      expect(html).not.toContain('\u25b8');
+    });
+
+    it('should render standard padding for expanded callout', () => {
+      const html = converter.renderCalloutOpen({
+        type: 'note',
+        title: '展开标题',
+        icon: 'ℹ️',
+        label: '备注',
+        fold: '+',
+      });
+      expect(html).toContain('padding: 12px 16px');
+    });
+
+    it('should render standard padding for null-fold callout (backward compat)', () => {
+      const html = converter.renderCalloutOpen({
+        type: 'note',
+        title: '普通标题',
+        icon: 'ℹ️',
+        label: '备注',
+        fold: null,
+      });
+      expect(html).toContain('padding: 12px 16px');
+      expect(html).not.toContain('display: none');
+      expect(html).not.toContain('\u25b8');
+    });
+
+    it('should still render header with icon and title for collapsed callout', () => {
+      const html = converter.renderCalloutOpen({
+        type: 'warning',
+        title: '警告标题',
+        icon: '⚠️',
+        label: '警告',
+        fold: '-',
+      });
+      expect(html).toContain('⚠️');
+      expect(html).toContain('警告标题');
+      expect(html).toContain('<section');
+      expect(html).toContain('border: 1px solid #b26a0024');
+    });
+
+    it('should use semantic color for collapsed callout fold indicator', () => {
+      const html = converter.renderCalloutOpen({
+        type: 'warning',
+        title: '警告',
+        icon: '⚠️',
+        label: '警告',
+        fold: '-',
+      });
+      expect(html).toContain('color: #b26a0088');
+    });
+
+    it('should hide content section for collapsed neutral callout', () => {
+      const neutralTheme = new window.AppleTheme({
+        theme: 'wechat',
+        themeColor: 'blue',
+        fontSize: 3,
+        quoteCalloutStyleMode: 'neutral',
+      });
+      const neutralConverter = new window.AppleStyleConverter(neutralTheme, '', true, null, '');
+
+      const html = neutralConverter.renderCalloutOpen({
+        type: 'note',
+        title: '折叠中性',
+        icon: 'ℹ️',
+        label: '备注',
+        fold: '-',
+      });
+      expect(html).toContain('display: none');
+      expect(html).toContain('max-height: 0');
+      expect(html).toContain('\u25b8');
+      expect(html).toContain('background: #f9f9f9');
+    });
+
+    it('should render expanded neutral callout with standard content', () => {
+      const neutralTheme = new window.AppleTheme({
+        theme: 'wechat',
+        themeColor: 'blue',
+        fontSize: 3,
+        quoteCalloutStyleMode: 'neutral',
+      });
+      const neutralConverter = new window.AppleStyleConverter(neutralTheme, '', true, null, '');
+
+      const html = neutralConverter.renderCalloutOpen({
+        type: 'tip',
+        title: '展开提示',
+        icon: '💡',
+        label: '提示',
+        fold: '+',
+      });
+      expect(html).not.toContain('display: none');
+      expect(html).not.toContain('\u25b8');
+      expect(html).toContain('padding: 12px 16px');
+      expect(html).toContain('background: #f9f9f9');
+    });
+
+    it('should produce zero-change output for null-fold compared to original behavior', () => {
+      // A null-fold callout should produce the exact same HTML as before this feature
+      const calloutInfo = {
+        type: 'note',
+        title: '备注',
+        icon: 'ℹ️',
+        label: '备注',
+      };
+      const html = converter.renderCalloutOpen(calloutInfo);
+
+      // Verify structure matches original (no fold artifacts)
+      expect(html).not.toContain('display: none');
+      expect(html).not.toContain('max-height: 0');
+      expect(html).not.toContain('\u25b8');
+      expect(html).toContain('padding: 12px 16px');
+      expect(html).toContain('备注');
+    });
+
+    it('should use zero padding for collapsed content section', () => {
+      const html = converter.renderCalloutOpen({
+        type: 'note',
+        title: '折叠',
+        icon: 'ℹ️',
+        label: '备注',
+        fold: '-',
+      });
+      expect(html).toContain('padding: 0 16px');
     });
   });
 });

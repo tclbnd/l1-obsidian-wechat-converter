@@ -309,7 +309,7 @@ window.AppleStyleConverter = class AppleStyleConverter {
    * 并清理 marker 标识符
    * @param {Array} tokens - markdown-it tokens
    * @param {number} idx - blockquote_open 的索引
-   * @returns {Object|null} - callout 信息 { type, title, icon, label } 或 null
+   * @returns {Object|null} - callout 信息 { type, title, icon, label, fold } 或 null
    */
   detectCallout(tokens, idx) {
     // 查找 blockquote 内的第一个 inline token
@@ -319,12 +319,14 @@ window.AppleStyleConverter = class AppleStyleConverter {
         // 只取第一行内容进行匹配
         const firstLine = tokens[i].content.split('\n')[0];
         // 支持自定义 callout 类型（包含中文、连字符等），例如 [!学习研究] / [!custom-type]
-        const match = firstLine.match(/^\[!\s*([^\]\r\n]+?)\s*\](?:\s+(.*))?/);
+        // 支持折叠标记：[!type]+（展开）、[!type]-（折叠）、[!type]（无标记）
+        const match = firstLine.match(/^\[!\s*([^\]\r\n]+?)\s*\]([+-])?(?:\s+(.*))?/);
         if (match) {
           const rawType = match[1].trim();
           if (!rawType || !/\S/u.test(rawType)) return null;
           const type = rawType.toLowerCase();
-          const customTitle = match[2] ? match[2].trim() : null;
+          const fold = match[2] || null; // '+'（展开）、'-'（折叠）、null（无标记）
+          const customTitle = match[3] ? match[3].trim() : null;
           const mappedConfig = CALLOUT_ICONS[type];
           const config = mappedConfig || { icon: CALLOUT_ICONS.note.icon, label: type };
           const defaultTitle = type.charAt(0).toUpperCase() + type.slice(1);
@@ -359,6 +361,7 @@ window.AppleStyleConverter = class AppleStyleConverter {
             title: customTitle || defaultTitle,
             icon: config.icon,
             label: config.label,
+            fold,
           };
         }
         break; // 只检查第一个 inline
@@ -369,7 +372,7 @@ window.AppleStyleConverter = class AppleStyleConverter {
 
   /**
    * 渲染 Callout 开始标签
-   * @param {Object} calloutInfo - { type, title, icon }
+   * @param {Object} calloutInfo - { type, title, icon, fold }
    * @returns {string} - HTML 字符串
    */
   renderCalloutOpen(calloutInfo) {
@@ -386,6 +389,11 @@ window.AppleStyleConverter = class AppleStyleConverter {
 
     const safeTitle = this.escapeHtml(String(calloutInfo.title ?? ''));
     const accentColor = resolveCalloutSemanticColor(calloutInfo?.type, color);
+    const isCollapsed = calloutInfo.fold === '-';
+
+    const foldIndicator = isCollapsed
+      ? `<span style="margin-left: 4px; font-size: ${sizes.base - 2}px; color: ${accentColor}88;">\u25b8</span>`
+      : '';
 
     const containerStyle = `
       margin: 16px 0 16px 8px;
@@ -410,7 +418,9 @@ window.AppleStyleConverter = class AppleStyleConverter {
     const iconStyle = `margin-right: 8px; font-size: ${sizes.base + 2}px; color: ${accentColor};`;
     const titleStyle = `flex: 1; color: ${accentColor};`;
 
-    const contentStyle = `
+    const contentStyle = isCollapsed
+      ? `display: none; max-height: 0; overflow: hidden; padding: 0 16px; font-size: ${sizes.base}px; line-height: 1.8; color: #595959; background: ${accentColor}0D;`
+      : `
       padding: 12px 16px;
       font-size: ${sizes.base}px;
       line-height: 1.8;
@@ -421,7 +431,7 @@ window.AppleStyleConverter = class AppleStyleConverter {
     return `<section style="${containerStyle}">
       <section style="${headerStyle}">
         <span style="${iconStyle}">${calloutInfo.icon}</span>
-        <span style="${titleStyle}">${safeTitle}</span>
+        <span style="${titleStyle}">${safeTitle}${foldIndicator}</span>
       </section>
       <section style="${contentStyle}">`;
   }
@@ -429,6 +439,11 @@ window.AppleStyleConverter = class AppleStyleConverter {
   renderCalloutOpenNeutral(calloutInfo, themeColor, sizes, font) {
     const safeTitle = this.escapeHtml(String(calloutInfo.title ?? ''));
     const accentColor = resolveCalloutSemanticColor(calloutInfo?.type, themeColor);
+    const isCollapsed = calloutInfo.fold === '-';
+
+    const foldIndicator = isCollapsed
+      ? `<span style="margin-left: 4px; font-size: ${sizes.base - 2}px; color: ${accentColor}88;">\u25b8</span>`
+      : '';
 
     const containerStyle = `
       margin: 16px 0 16px 8px;
@@ -452,7 +467,9 @@ window.AppleStyleConverter = class AppleStyleConverter {
 
     const iconStyle = `margin-right: 8px; font-size: ${sizes.base + 2}px; color: ${accentColor};`;
     const titleStyle = `flex: 1; color: ${accentColor};`;
-    const contentStyle = `
+    const contentStyle = isCollapsed
+      ? `display: none; max-height: 0; overflow: hidden; padding: 0 16px; font-size: ${sizes.base}px; line-height: 1.8; color: #595959; background: #f9f9f9;`
+      : `
       padding: 12px 16px;
       font-size: ${sizes.base}px;
       line-height: 1.8;
@@ -463,7 +480,7 @@ window.AppleStyleConverter = class AppleStyleConverter {
     return `<section style="${containerStyle}">
       <section style="${headerStyle}">
         <span style="${iconStyle}">${calloutInfo.icon}</span>
-        <span style="${titleStyle}">${safeTitle}</span>
+        <span style="${titleStyle}">${safeTitle}${foldIndicator}</span>
       </section>
       <section style="${contentStyle}">`;
   }

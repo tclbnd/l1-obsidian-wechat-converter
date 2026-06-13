@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find . -name *.test.* -o -name *.spec.*)",
+      "Bash(find . -name package.json -not -path */node_modules/*)",
+      "Bash(find . -name vitest.config.* -o -name jest.config.* -o -name test-setup* -o -name *mock*)",
+      "Bash(find . -path */__tests__/* -o -path */tests/*)",
+      "Bash(ls tests/callout*)",
+      "Bash(grep -iv \"^[0-9]*:\\\\s*//\")",
+      "Read(//c/Users/SHEN/.claude/plans/**)",
+      "Bash(mkdir -p \"C:\\\\Users\\\\SHEN\\\\.claude\\\\plans\")"
+    ]
+  }
+}
